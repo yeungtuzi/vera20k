@@ -391,6 +391,12 @@ impl GameConfig {
         if let Some(game) = std::env::var_os("VERA20K_GAME_DIR").filter(|p| !p.is_empty()) {
             config = config.with_retail_directory(working.join(game))?;
         }
+        // `RA2_DIR` lets a launcher borrow an asset root for one process without
+        // editing the shared config, so a direct launch always sees the pristine
+        // install. Tooling override only — no gamemd counterpart.
+        if let Some(root) = std::env::var_os("RA2_DIR").filter(|p| !p.is_empty()) {
+            config = config.with_retail_directory(PathBuf::from(root))?;
+        }
         if let Ok(name) = std::env::var("VERA20K_PLAYER_NAME") {
             config.profile.name = Some(name);
         }

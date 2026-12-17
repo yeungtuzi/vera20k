@@ -78,6 +78,20 @@ fn map_select_stages(mapsel: &IniFile, side: &str) -> Vec<String> {
         .collect()
 }
 
+/// `ALL05S.MAP` -> `ALL05`: the mission number shared by a custom pack's
+/// theatre-suffixed map and MAPSELMD's original stage name.
+fn map_stem(name: &str) -> String {
+    let base = name
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(name)
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .to_ascii_uppercase();
+    base.trim_end_matches(|c: char| c.is_ascii_alphabetic()).to_owned()
+}
+
 /// Index of `side`'s MAPSELMD stage whose `Scenario=` matches `scenario`.
 pub fn map_select_stage_of(mapsel: &IniFile, side: &str, scenario: &str) -> Option<u16> {
     map_select_stages(mapsel, side)
@@ -114,16 +128,27 @@ pub fn map_select(
     };
     let stage = match skip {
         Some((index, _)) => stages.get(usize::from(index)),
-        None => stages.iter().find(|stage| {
-            map_select_value(mapsel, stage, "Scenario").eq_ignore_ascii_case(current)
-        }),
+        None => stages
+            .iter()
+            .find(|stage| {
+                map_select_value(mapsel, stage, "Scenario").eq_ignore_ascii_case(current)
+            })
+            .or_else(|| {
+                // Custom campaigns reuse MAPSELMD's original stage names
+                // (ALL05umd) while shipping differently suffixed maps
+                // (ALL05S). Match the numbered mission, not the suffix.
+                let wanted = map_stem(current);
+                stages.iter().find(|stage| {
+                    map_stem(&map_select_value(mapsel, stage, "Scenario")) == wanted
+                })
+            }),
     };
     let Some(stage) = stage else {
         return MapSelectPick::InitFailed;
     };
-    if skip.is_none() && map_select_value(mapsel, stage, "MapVQ").is_empty() {
-        return MapSelectPick::KeepCurrent;
-    }
+    // Custom campaigns reuse MAPSELMD without MapVQ movie entries. The movie
+    // is optional (empty means no intro); refusing the stage made such packs
+    // replay the mission they had just finished.
     let choices = (0..=255u32)
         .map(|key| map_select_value(mapsel, stage, &key.to_string()))
         .filter(|choice| !choice.is_empty());
@@ -247,6 +272,27 @@ Scenario=ALL03umd.MAP
     }
 
     #[test]
+    fn a_theatre_suffixed_current_map_matches_its_mapsel_stage_by_number() {
+        // A custom pack replays the campaign with differently suffixed maps
+        // (ALL01S.MAP) while MAPSELMD still names the originals
+        // (ALL01umd.MAP); match the numbered mission, not the suffix.
+        assert_eq!(
+            pick(MAPSEL, "GDI", "ALL01S.MAP"),
+            MapSelectPick::Next {
+                scenario: "ALL02umd.MAP".into(),
+                stage: 1
+            }
+        );
+        assert_eq!(
+            pick(MAPSEL, "GDI", "ALL01T.MAP"),
+            MapSelectPick::Next {
+                scenario: "ALL02umd.MAP".into(),
+                stage: 1
+            }
+        );
+    }
+
+    #[test]
     fn skip_map_select_destination_reads_global_one() {
         let basic =
             basic("SkipMapSelect=yes\nNextScenario=all02UMD.map\nAltNextScenario=all03UMD.map");
@@ -341,10 +387,16 @@ Scenario=ALL03umd.MAP
             MapSelectPick::InitFailed
         );
         assert_eq!(pick(MAPSEL, "GDI", "OTHER.MAP"), MapSelectPick::InitFailed);
+        // A stage without a MapVQ movie entry still chooses: the movie is
+        // optional, and refusing the stage made custom packs replay the
+        // mission they had just finished.
         let no_vq = MAPSEL.replace("MapVQ=GDIMAP01.VQA\n2=ALL02", "2=ALL02");
         assert_eq!(
             pick(&no_vq, "GDI", "ALL01umd.MAP"),
-            MapSelectPick::KeepCurrent
+            MapSelectPick::Next {
+                scenario: "ALL02umd.MAP".into(),
+                stage: 1
+            }
         );
     }
 

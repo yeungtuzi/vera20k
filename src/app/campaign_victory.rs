@@ -43,6 +43,33 @@ use crate::app::campaign_victory_plan::{
     VictoryBranch, VictoryEnd, skip_map_select_destination, victory_plan,
 };
 
+/// MAPSELMD names the original theatre map (`ALL06umd.MAP`) even when the
+/// custom pack ships the same mission under another suffix (`ALL06U.MAP`).
+/// Keep an existing exact name; otherwise try the common theatre suffixes.
+fn resolve_staged_scenario(
+    assets: &crate::assets::asset_manager::AssetManager,
+    scenario: &str,
+) -> String {
+    if assets.get(scenario).is_some() {
+        return scenario.to_owned();
+    }
+    let Some((stem, extension)) = scenario.rsplit_once('.') else {
+        return scenario.to_owned();
+    };
+    let bare = stem.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    if bare == stem {
+        return scenario.to_owned();
+    }
+    for suffix in ["U", "S", "T", "UMD", "SMD", "TMD", "DMD", ""] {
+        let candidate = format!("{bare}{suffix}.{extension}");
+        if assets.get(&candidate).is_some() {
+            log::info!("MAPSELMD names {scenario}; using staged {candidate}");
+            return candidate;
+        }
+    }
+    scenario.to_owned()
+}
+
 impl App {
     /// Read everything the victory tail needs while the won Simulation is
     /// still resident. Only a won mission of an installed campaign qualifies.
@@ -123,14 +150,20 @@ impl App {
                 };
                 // A name that is no map name starts nothing, as a MapSelect fault.
                 let startup = match (scenario, sim.session().campaign_mission_counter()) {
-                    (Some(scenario), Some(counter)) => campaign.next_mission(
-                        scenario,
-                        counter + 1,
-                        profile.difficulty(),
-                        sim.session().game_options().game_speed,
-                        sim.save_campaign_carry_over(),
-                        &mut crate::app::match_bootstrap::OrdinaryMatchSeedClock,
-                    ),
+                    (Some(scenario), Some(counter)) => {
+                        let scenario = process_assets
+                            .manager()
+                            .map(|assets| resolve_staged_scenario(assets, &scenario))
+                            .unwrap_or(scenario);
+                        campaign.next_mission(
+                            scenario,
+                            counter + 1,
+                            profile.difficulty(),
+                            sim.session().game_options().game_speed,
+                            sim.save_campaign_carry_over(),
+                            &mut crate::app::match_bootstrap::OrdinaryMatchSeedClock,
+                        )
+                    }
                     _ => None,
                 };
                 match startup.map(Box::new) {
