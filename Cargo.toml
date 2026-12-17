@@ -416,12 +416,13 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
 arboard = { version = "3.7", default-features = false }
 
-# --- Windows memory allocator ---
-# The game program (src/main.rs) allocates through mimalloc on Windows instead
-# of the process heap. MIT, linked statically, and built by the C compiler that
-# `ring` already needs. No features: the crate's default is mimalloc v3.
-# A trial for slow Windows machines; the gain has not been measured there yet.
-[target.'cfg(windows)'.dependencies]
+# --- Process allocator ---
+# The game program (src/main.rs) allocates through mimalloc instead of the
+# process heap: on Windows as a trial for slow machines, on Linux because the
+# frame loop's short-lived vectors dominated glibc malloc (measured on
+# aarch64 and x86_64). MIT, linked statically, and built by the C compiler
+# that `ring` already needs. No features: the crate's default is mimalloc v3.
+[target.'cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false }
 
 # Use wgpu-hal's Windows bindings for the device removal reason and the
@@ -664,3 +665,9 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# Whole-program optimisation for the game binary: the frame loop
+# benefits from cross-crate inlining more than the build time costs.
+[profile.release]
+lto = "thin"
+codegen-units = 1

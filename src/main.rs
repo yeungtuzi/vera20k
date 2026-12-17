@@ -22,10 +22,10 @@
 use anyhow::Result;
 use std::process::ExitCode;
 
-// On Windows the game allocates through mimalloc instead of the process heap
-// (Cargo.toml, "Windows memory allocator"). Only this program: the tools and
-// the tests keep the system allocator.
-#[cfg(windows)]
+// On Windows and Linux (x86_64/aarch64) the game allocates through mimalloc
+// instead of the process heap (Cargo.toml, "Process allocator"). Only this
+// program: the tools and the tests keep the system allocator.
+#[cfg(any(windows, all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
